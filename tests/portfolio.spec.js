@@ -12,8 +12,14 @@ async function expectAccessibleInBothThemes(page, path) {
       try { localStorage.setItem('sk-theme', t); } catch (_) {}
     }, theme);
     await page.goto(path);
-    await page.evaluate(() => document.fonts.ready);
-    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      // WebKit can apply the reduced-motion media query after the first style calculation,
+      // leaving reveal transitions running; their partial opacity turns into false contrast failures.
+      const finite = document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity);
+      await Promise.all(finite.map(a => a.finished.catch(() => {})));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
     const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     expect(report.violations, `${path} ${theme}`).toEqual([]);
   }
